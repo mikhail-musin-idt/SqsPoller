@@ -126,7 +126,7 @@ namespace SqsPoller
             }
         }
 
-        private async Task<IEnumerable<Message>> GetMessages(
+        internal async Task<IEnumerable<Message>> GetMessages(
             string queueUrl, CancellationToken cancellationToken)
         {
             try
@@ -143,6 +143,11 @@ namespace SqsPoller
                 var messagesCount = result.Messages?.Count ?? 0;
                 _logger.LogTrace("{count} messages received", messagesCount);
                 return result.Messages ?? [];
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogDebug("Stopped receiving messages from the queue because polling was canceled");
+                return Enumerable.Empty<Message>();
             }
             catch (Exception e)
             {
