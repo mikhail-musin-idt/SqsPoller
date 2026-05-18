@@ -202,4 +202,59 @@ public class SqsPollerHostedServiceTests
         onHandleMessageExceptionTriggered.ShouldBeFalse();
         onDeleteMessageExceptionTriggered.ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task GetMessages_PollingCanceled_DoesNotLogErrorOrInvokeExceptionHandler()
+    {
+        //Arrange
+        bool onExceptionTriggered = false;
+        var sqsClient = Substitute.For<IAmazonSQS>();
+        var config = new SqsPollerConfig
+        {
+            OnGetMessagesException = _ => { onExceptionTriggered = true; }
+        };
+        var consumerResolver = Substitute.For<IConsumerResolver>();
+        var logger = Substitute.For<ILogger<SqsPollerHostedService>>();
+        var hostedService = new SqsPollerHostedService(sqsClient, config, consumerResolver, logger);
+        var cancellationTokenSource = new CancellationTokenSource();
+        cancellationTokenSource.Cancel();
+        sqsClient
+            .ReceiveMessageAsync(Arg.Any<ReceiveMessageRequest>(), cancellationTokenSource.Token)
+            .Throws(new TaskCanceledException());
+
+        //Act
+        var messages = await hostedService.GetMessages("", cancellationTokenSource.Token);
+
+        //Assert
+        messages.ShouldBeEmpty();
+        logger.DidNotReceive().Log(
+            Arg.Any<LogLevel>(),
+            Arg.Any<Exception>(),
+            "Failed to receive messages from the queue");
+        onExceptionTriggered.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task GetMessages_DefaultConfigAndExceptionThrown_LogError()
+    {
+        //Arrange
+        var sqsClient = Substitute.For<IAmazonSQS>();
+        var config = new SqsPollerConfig();
+        var consumerResolver = Substitute.For<IConsumerResolver>();
+        var logger = Substitute.For<ILogger<SqsPollerHostedService>>();
+        var hostedService = new SqsPollerHostedService(sqsClient, config, consumerResolver, logger);
+        sqsClient
+            .ReceiveMessageAsync(Arg.Any<ReceiveMessageRequest>(), CancellationToken.None)
+            .Throws(new Exception());
+
+        //Act
+        var messages = await hostedService.GetMessages("", CancellationToken.None);
+
+        //Assert
+        messages.ShouldBeEmpty();
+        logger.Received(1).Log(
+            LogLevel.Error,
+            Arg.Any<Exception>(),
+            "Failed to receive messages from the queue");
+    }
 }
